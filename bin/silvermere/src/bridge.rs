@@ -43,9 +43,12 @@ async fn read_snapshot(db: &Db) -> anyhow::Result<WorldSnapshot> {
         gangs: db.gangs().all().await?,
         item_ownership: db.item_ownership().all().await?,
         bank_books: db.bank_books().all().await?,
-        // Profiles and evil points are per account: loaded at login (T-021+).
-        profiles: Vec::new(),
-        evil_points: Vec::new(),
+        // The kept profiles (the custom statline text among them) and evil points are per
+        // account, but the engine looks them up in memory at login and at character
+        // creation, so all of them are read here as the bank books are; an empty map after
+        // a restart left a custom-statline character with an empty prompt.
+        profiles: db.profiles().all().await?,
+        evil_points: db.evil_points().all().await?,
         top_characters: db
             .characters()
             .top_by_exp(NTOPLIST)

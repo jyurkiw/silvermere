@@ -36,6 +36,35 @@ const COLS: &[&str] = &[
     "exprem",
 ];
 
+/// A `character_profiles` row as the record.
+fn read(row: &sqlx::any::AnyRow) -> Result<PermanentRecord> {
+    let g = Get::new(row, "character_profiles");
+    Ok(PermanentRecord {
+        userid: g.text("userid")?,
+        deathdate: g.int("deathdate")?,
+        palette: g.int("palette")?,
+        msglevel: g.code("msglevel")?,
+        settings: PlayerSettings::from_bits_retain(g.int("settings")?),
+        pagemax: g.int("pagemax")?,
+        hairlen: g.int("hairlen")?,
+        haircol: g.int("haircol")?,
+        eyecol: g.int("eyecol")?,
+        statline: g.code("statline")?,
+        fasttalk: g.int("fasttalk")?,
+        verbose: g.int("verbose_mode")?,
+        exp: g.int("exp")?,
+        firstname: g.text("firstname")?,
+        lastname: g.text("lastname")?,
+        flags: PlayerFlags::from_bits_retain(g.int("flags")?),
+        statfmt: g.text("statfmt")?,
+        gossmax: g.int("gossmax")?,
+        auctmax: g.int("auctmax")?,
+        daybyte: g.int("daybyte")?,
+        expbil: g.int("expbil")?,
+        exprem: g.int("exprem")?,
+    })
+}
+
 fn args(account: AccountId, p: &PermanentRecord) -> Args {
     let mut a = Args::new();
     a.add(account.0)
@@ -106,6 +135,25 @@ impl<'a> Profiles<'a> {
         Self { db }
     }
 
+    /// Every kept profile, by account. The engine holds them all in memory
+    /// (`World::profiles`), so the snapshot loads them at start-up like the bank books.
+    pub async fn all(&self) -> Result<Vec<(AccountId, PermanentRecord)>> {
+        let rows = Args::new()
+            .query(select_sql(
+                "character_profiles",
+                COLS,
+                "ORDER BY account_id",
+            ))
+            .fetch_all(&self.db.pool())
+            .await?;
+        rows.iter()
+            .map(|row| {
+                let account = Get::new(row, "character_profiles").int("account_id")?;
+                Ok((AccountId(account), read(row)?))
+            })
+            .collect()
+    }
+
     /// The profile of `account`.
     pub async fn get(&self, account: AccountId) -> Result<Option<PermanentRecord>> {
         let mut a = Args::new();
@@ -118,34 +166,7 @@ impl<'a> Profiles<'a> {
             ))
             .fetch_optional(&self.db.pool())
             .await?;
-        row.map(|r| {
-            let g = Get::new(&r, "character_profiles");
-            Ok(PermanentRecord {
-                userid: g.text("userid")?,
-                deathdate: g.int("deathdate")?,
-                palette: g.int("palette")?,
-                msglevel: g.code("msglevel")?,
-                settings: PlayerSettings::from_bits_retain(g.int("settings")?),
-                pagemax: g.int("pagemax")?,
-                hairlen: g.int("hairlen")?,
-                haircol: g.int("haircol")?,
-                eyecol: g.int("eyecol")?,
-                statline: g.code("statline")?,
-                fasttalk: g.int("fasttalk")?,
-                verbose: g.int("verbose_mode")?,
-                exp: g.int("exp")?,
-                firstname: g.text("firstname")?,
-                lastname: g.text("lastname")?,
-                flags: PlayerFlags::from_bits_retain(g.int("flags")?),
-                statfmt: g.text("statfmt")?,
-                gossmax: g.int("gossmax")?,
-                auctmax: g.int("auctmax")?,
-                daybyte: g.int("daybyte")?,
-                expbil: g.int("expbil")?,
-                exprem: g.int("exprem")?,
-            })
-        })
-        .transpose()
+        row.as_ref().map(read).transpose()
     }
 
     /// Writes the profile of `account`.
