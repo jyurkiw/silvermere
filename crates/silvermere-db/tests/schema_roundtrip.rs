@@ -355,6 +355,34 @@ async fn character_profile_evil() {
     db.close().await;
 }
 
+/// The engine holds every kept profile and every kept evil-points record in memory, so the
+/// start-up snapshot reads all of them, by account.
+#[tokio::test]
+async fn all_profiles_and_evil_points() {
+    let db = db().await;
+    let mut seq = Seq::new(10);
+    assert!(db.profiles().all().await.unwrap().is_empty());
+    assert!(db.evil_points().all().await.unwrap().is_empty());
+    let bob = new_account(&db, &mut seq, "bob").await;
+    let alice = new_account(&db, &mut seq, "alice").await;
+    let mut p_bob = permanent_record(&mut seq, "bob");
+    p_bob.statfmt = "[HP=%h/%H]:".to_string();
+    let p_alice = permanent_record(&mut seq, "alice");
+    db.profiles().put(bob, &p_bob).await.unwrap();
+    db.profiles().put(alice, &p_alice).await.unwrap();
+    let e_bob = evil_record(&mut seq, "bob");
+    let e_alice = evil_record(&mut seq, "alice");
+    db.evil_points().put(alice, &e_alice).await.unwrap();
+    db.evil_points().put(bob, &e_bob).await.unwrap();
+    let mut profiles = vec![(bob, p_bob), (alice, p_alice)];
+    profiles.sort_by_key(|(a, _)| a.0);
+    let mut evil = vec![(bob, e_bob), (alice, e_alice)];
+    evil.sort_by_key(|(a, _)| a.0);
+    assert_eq!(db.profiles().all().await.unwrap(), profiles);
+    assert_eq!(db.evil_points().all().await.unwrap(), evil);
+    db.close().await;
+}
+
 #[tokio::test]
 async fn gang_bank_book_item_ownership() {
     let db = db().await;

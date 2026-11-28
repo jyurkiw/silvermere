@@ -77,3 +77,29 @@ async fn bank_books_survive_a_restart() {
         Ok(600)
     );
 }
+
+/// Kept evil points are read into the snapshot at start-up: a character made after a
+/// restart still starts with what the account kept from the last death.
+#[tokio::test]
+async fn kept_evil_points_survive_a_restart() {
+    use silvermere_db::repo::accounts::Account;
+    use silvermere_types::records::EvilRecord;
+
+    let (t, _url) = common::seeded(&[]).await;
+    let acct = t
+        .db()
+        .accounts()
+        .insert(&Account::new("ann", "x", jiff::Timestamp::UNIX_EPOCH))
+        .await
+        .unwrap();
+    let kept = EvilRecord {
+        userid: "ANN".into(),
+        evil: 42,
+    };
+    t.db().evil_points().put(acct, &kept).await.unwrap();
+
+    let snapshot = load_snapshot(t.db()).await.unwrap();
+    assert_eq!(snapshot.evil_points, [(acct, kept.clone())]);
+    let world = World::load(GameConfig::default(), 8, snapshot).unwrap();
+    assert_eq!(world.evil_points.get(&acct), Some(&kept));
+}

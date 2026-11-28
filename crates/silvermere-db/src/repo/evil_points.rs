@@ -10,6 +10,15 @@ use crate::repo::{Args, Conn, Get, delete_children_in, last_per_key, upsert_many
 
 const COLS: &[&str] = &["account_id", "userid", "evil"];
 
+/// An `evil_points` row as the record.
+fn read(row: &sqlx::any::AnyRow) -> Result<EvilRecord> {
+    let g = Get::new(row, "evil_points");
+    Ok(EvilRecord {
+        userid: g.text("userid")?,
+        evil: g.int("evil")?,
+    })
+}
+
 fn args(account: AccountId, e: &EvilRecord) -> Args {
     let mut a = Args::new();
     a.add(account.0).add(&e.userid).add(e.evil);
@@ -65,6 +74,23 @@ impl<'a> EvilPoints<'a> {
         Self { db }
     }
 
+    /// Every account's saved evil points, by account. The engine holds them all in memory
+    /// (`World::evil_points`), so the snapshot loads them at start-up like the bank books.
+    pub async fn all(&self) -> Result<Vec<(AccountId, EvilRecord)>> {
+        let rows = Args::new()
+            .query(
+                "SELECT account_id, userid, evil FROM evil_points ORDER BY account_id".to_string(),
+            )
+            .fetch_all(&self.db.pool())
+            .await?;
+        rows.iter()
+            .map(|row| {
+                let account = Get::new(row, "evil_points").int("account_id")?;
+                Ok((AccountId(account), read(row)?))
+            })
+            .collect()
+    }
+
     /// The saved evil points of `account`.
     pub async fn get(&self, account: AccountId) -> Result<Option<EvilRecord>> {
         let mut a = Args::new();
@@ -73,14 +99,7 @@ impl<'a> EvilPoints<'a> {
             .query("SELECT userid, evil FROM evil_points WHERE account_id = $1".to_string())
             .fetch_optional(&self.db.pool())
             .await?;
-        row.map(|r| {
-            let g = Get::new(&r, "evil_points");
-            Ok(EvilRecord {
-                userid: g.text("userid")?,
-                evil: g.int("evil")?,
-            })
-        })
-        .transpose()
+        row.as_ref().map(read).transpose()
     }
 
     /// Writes the evil points of `account` (`save_evil_points`).
