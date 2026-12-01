@@ -26,7 +26,7 @@ go behind fork abilities in `silvermere-types/src/fork.rs`, so stock classes don
 | Class record | HP 6-10, Combat Good, any weapon, any armour, no magic | content only |
 | Tactics | 10 stances, Balanced by default, unlocked by level; three need a shield and one forbids it | yes: a stance on the character, changes applied when fighters are built, a few hooks in the round |
 | Maneuvers | 5 commands, unlocked at levels 2/4/6/8/10, each with its own cooldown in rounds | yes: cooldowns, new commands, short-lived effects on monsters |
-| Throwing weapons | 6 new weapons in 6 stock shops; any class can wield them, and Throw uses them from the pack | content plus one fork item ability |
+| Throwing weapons | 10 new weapons (one a poisoned chakram) in 9 stock shops, plus 11 stock ones marked thrown (two throwing weapons, five chakrams, two javelins, the midnight glare and the manriki-gusari); any class can wield them, and Throw uses them from the pack | content plus one fork item ability |
 
 ## Decisions
 
@@ -53,7 +53,7 @@ the Armsman is set to 130%.
 | 10 | Throw | **The best throwing weapon in the pack** (not the wielded one), one blow at your target outside the round's energy; the item stays in the pack |
 | 11 | Cooldowns | **Count down on every combat-round tick**, in a fight or not |
 | 12 | PvP | **Maneuvers and their enemy effects work on monsters only** in the first version. Tactics apply in PvP, since they change only the Armsman's own fighter |
-| 13 | Weapon table | No level requirement for Throwing Dagger, Hammer and Axe; Dagger, Spike and both Axes are **1H sharp**, both Hammers **1H blunt**; the empty row is dropped |
+| 13 | Weapon table | No level requirement for Throwing Dagger, Hammer and Axe; daggers, the Spike and the axes are **1H sharp**, the hammers **1H blunt**; the empty row is dropped. Revised 2026-12-01: stats rebalanced, map-6 shop rooms fixed, a glowing set added and the stock throwing knife, throwing hammers, chakrams, javelins, midnight glare and manriki-gusari marked thrown ([Armsman.md](Armsman.md#throwing-weapons)) |
 
 ### Level titles (draft)
 
@@ -99,10 +99,11 @@ Each step is one branch and one PR on the fork, and each leaves the server worki
 | 4 | Tactic effects in combat (fighter, targeting, counter, knockdown, resist) | 2, 3 | largest |
 | 5 | Maneuver cooldowns, `STRIKE`, `SWEEP`, Destroyer's second charge | 2, 4 | medium |
 | 6 | `KICK`, `STOMP`, monster effects, Aegis's second charge | 5 | medium |
-| 7 | Throwing weapons in shops, `THROW` | 5 | medium |
+| 7 | Throwing weapons in shops, `THROW`, the limited weapons' thrown effects | 5, 6 | medium-large |
 | 8 | Balance sim, telnet and MegaMud play-tests, tuning | 4-7 | open |
 
-Steps 6 and 7 don't depend on each other and can run in parallel after 5.
+Step 7 comes after 6, because the Incineration Gavel's burn uses step 6's monster-effects
+table.
 
 ## Step 1: abilities and class content
 
@@ -284,13 +285,18 @@ when a monster dies.
 
 ## Step 7: throwing weapons and Throw
 
-- **Content (`world.toml`):** six `[[item]]` records in the fork's item range, each
+- **Content (`world.toml`):** ten `[[item]]` records in the fork's item range, each
   `like` a stock weapon of the right type (Decision 13), with the design's damage, speed, strength,
   accuracy, encumbrance and level. The stock `BackstabMin`/`BackstabMax` abilities carry
-  the "BS" values, plus `Thrown`.
-- **Shops:** add each one to its shop's stock (Helfgrim's Blades 1/355, Colin's Maces
-  1/354, Thuluk's Marvelous Axes 1/307, Jorah's 1H Sharp 1/3304, Axe of Fury 1/1336,
-  Drotha's Deadly Weaponry 1/1344). Look up the shop numbers behind those rooms. If the
+  the "BS" values, plus `Thrown`. Eleven stock items, the fine throwing knife (926), the
+  throwing hammers (1467), the five chakrams, the two javelins, the midnight glare and
+  the manriki-gusari, get `Thrown` through `[[item_change]]` entries
+  in content ([Armsman.md, Stock throwing weapons](Armsman.md#stock-throwing-weapons)).
+- **Shops:** add each one to its shop's stock: Helfgrim's Blades 1/355 (shop 5), Colin's
+  Maces 1/354 (shop 18), Thuluk's Marvelous Axes 1/307 (shop 10), Jorah's 1H Sharp 1/3304
+  (shop 167), Jorah's Tower 1h Blunt Weapons 1/2329 (shop 72), Axe of Fury 6/1336 (shop 100), Drotha's Deadly Weaponry 6/1344 (shop 101), and for
+  the Black Steel Chakram the Slum Store 1/2324 (shop 67) and Rhudaur Missile Weapons
+  2/2563 (shop 81). If the
   overlay can't yet add to an existing stock shop, use a `[[shop]] like = <stock>` copy
   plus a `room_change`, as the Newhaven Weapon Shop does.
 - **Wielding:** they're ordinary weapons, so any class allowed the type can wield them.
@@ -298,10 +304,43 @@ when a monster dies.
 - **THROW:** instant, with the best throwing weapon in the pack (Decision 10). One blow with that weapon's values (built
   with `player_fighter` as if wielded) at the current target. The item never leaves the
   pack. If the pack has no `Thrown` item, refuse with "You have nothing to throw."
+  `THROW <item>` throws a named one instead, so a player carrying Mjolnir or the Gavel
+  can choose not to spend its extra cooldown.
+- **Limited throwing weapons** ([Armsman.md, Limited throwing
+  weapons](Armsman.md#limited-throwing-weapons)). New fork item abilities, all read by
+  THROW only, so melee with these items is stock:
+
+  | Ability | Value | Mjolnir | Gavel |
+  |---|---|---|---|
+  | `ThrowDamage` | percent added to a thrown blow's damage | 150 | 100 |
+  | `ThrowCooldown` | rounds added to Throw's cooldown | 3 | 4 |
+  | `ThrowArea` | the throw hits every hostile monster in the room (Sweep's targets) | 1 | - |
+  | `ThrowElement` | the element of the thrown damage, cut by each monster's resistance | lightning | fire |
+  | `ThrowStun` | rounds the main target is knocked down (`DOWN`) | 1 | - |
+  | `ThrowBurn`, `ThrowBurnRounds` | fire damage a round (min and max as two entries, or one value and a spread) and how long | - | 15-25, 5 |
+
+  The burn is an entry in step 6's `MonsterEffects` table (damage a round, element,
+  rounds left), ticked with the other effects; a new burn on a burning monster restarts
+  it. `Cooldowns::try_use` takes the extra rounds; under Destroyer each charge carries
+  them.
+- **Content model:** `ItemSpec` has no limit or weight today. Add `limit` (Mjolnir 1,
+  the Gavel 2) and `weight` (otherwise copied from `like`). Mjolnir is installed but
+  placed nowhere, until its quest exists.
+- **The Gavel in chest drops:** content can only add text blocks numbered 20000 and up,
+  and the chest loot tables are stock blocks (9467, 9468). Add a `[[text_change]]`
+  content kind that replaces a stock text block's text, recorded like `class_change` so
+  a re-import puts the stock text back and the next install applies it again. Then
+  change the two tables as [Armsman.md](Armsman.md#incineration-gavel) lays out.
 
 **Tests:** `content check` passes and the items show in the right shops at the right
 prices; a THROW blow uses the thrown weapon's damage, not the wielded one's; the item is
-still in the pack afterwards; refusal without a throwing weapon; a backstab with a
+still in the pack afterwards; a thrown Black Steel Chakram can poison; a thrown Mjolnir
+hits every hostile monster for lightning damage, knocks down its target for one round and
+puts Throw on a 5-round cooldown; a thrown Gavel burns for 5 rounds, a second throw
+restarts the burn, and fire resistance cuts it; `THROW <item>` picks the named weapon; only
+one Mjolnir can exist; a seeded roll on tables 9467 and 9468 gives the Gavel in its
+band, and the yellow potion (9467) or nothing (9468) once two Gavels exist; a re-import
+restores the stock tables and the next install changes them again; refusal without a throwing weapon; a backstab with a
 throwing dagger gets the -15 min damage.
 
 ## Step 8: balance sim and play-testing
